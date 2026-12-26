@@ -19,6 +19,9 @@ public partial class NoteView : UserControl, IFindHost
     private bool _webViewReady;
     private string? _mappedFolder;
     private int _scrollY;
+
+    /// <summary>The text as a tick in the preview left it. The page shows the tick already, so it is not drawn again for it.</summary>
+    private string? _ticked;
     private NoteViewModel? _wired;
     private readonly FindController _finder;
 
@@ -216,6 +219,7 @@ public partial class NoteView : UserControl, IFindHost
         }
 
         _scrollY = 0;
+        _ticked = null;
         SelectionChip.IsOpen = false;
         Dispatcher.BeginInvoke(_finder.PageChanged, System.Windows.Threading.DispatcherPriority.Loaded);
         RenderPreview();
@@ -236,6 +240,12 @@ public partial class NoteView : UserControl, IFindHost
     private void RenderPreview()
     {
         if (!_webViewReady || Vm is not { } vm) return;
+
+        // Drawing the page again for a tick it already shows would lose its
+        // place and redraw every diagram.
+        var ticked = _ticked;
+        _ticked = null;
+        if (ticked != null && ticked == vm.Markdown) return;
 
         if (_mappedFolder != vm.Folder)
         {
@@ -295,6 +305,7 @@ public partial class NoteView : UserControl, IFindHost
         try
         {
             await PreviewWebView.CoreWebView2.ExecuteScriptAsync(PageScript(vm.TasksMade(), _scrollY));
+            await PreviewWebView.CoreWebView2.ExecuteScriptAsync(PreviewChecklist.Script);
             _finder.PreviewReloaded();
             await PreviewWebView.CoreWebView2.ExecuteScriptAsync(WebAssets.MermaidScript());
         }
@@ -306,6 +317,8 @@ public partial class NoteView : UserControl, IFindHost
         if (Vm is not { } vm || e.TryGetWebMessageAsString() is not { } message) return;
 
         if (message.StartsWith("task:")) vm.AddTaskForItem(message[5..]);
+        else if (PreviewChecklist.TryParse(message, out var line, out var done)) Tick(line, done);
+        else if (PreviewDiagrams.Handle(PreviewWebView, message, Path.GetFileNameWithoutExtension(vm.Path))) { }
         else if (message.StartsWith("scroll:") && int.TryParse(message.AsSpan(7), out var y)) _scrollY = y;
         else if (message == "save") vm.SaveCommand.Execute(null);
         else if (message == "zoom:in") Display.Current.StepNoteZoom(1);
@@ -315,8 +328,27 @@ public partial class NoteView : UserControl, IFindHost
     }
 
     /// <summary>
-    /// The page's behaviour: a + Task on each open checklist item, a mark on
-    /// those already made into tasks, in-page links that scroll, the scroll
+    /// A box ticked or cleared in the preview, written into the note as an
+    /// edit Ctrl+Z takes back. The note has unsaved changes until it is saved,
+    /// as with any edit. When the text no longer has that box as the page
+    /// showed it, the page is drawn from the text again.
+    /// </summary>
+    private void Tick(int line, bool done)
+    {
+        if (!MarkdownEditing.Tick(MarkdownBox, line, done))
+        {
+            RenderPreview();
+            return;
+        }
+        _ticked = MarkdownBox.Text;
+        MarkdownBox.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
+    }
+
+    /// <summary>
+    /// The page's behaviour: a + Task on each open checklist item (every item
+    /// has one, and the page's style shows it only while the item is open, so
+    /// it follows ticks made on the page), a mark on those already made into
+    /// tasks, in-page links that scroll, the scroll
     /// position kept across renders, and Ctrl+S and the zoom keys and wheel
     /// passed back to the app. A touchpad's pinch arrives as many small turns
     /// of the wheel, so turns are added up until they make one notch's worth.
@@ -347,7 +379,7 @@ public partial class NoteView : UserControl, IFindHost
             if (made.indexOf(key(text)) >= 0) {
               tag.className = 'mikudo-made';
               tag.textContent = '✓ Task made';
-            } else if (!li.classList.contains('done')) {
+            } else {
               tag.className = 'mikudo-task';
               tag.title = 'Make this a task';
               tag.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Task';
@@ -355,7 +387,7 @@ public partial class NoteView : UserControl, IFindHost
                 e.preventDefault(); e.stopPropagation();
                 window.chrome.webview.postMessage('task:' + text);
               });
-            } else return;
+            }
             li.insertBefore(tag, nested);
           });
           document.addEventListener('click', function (e) {

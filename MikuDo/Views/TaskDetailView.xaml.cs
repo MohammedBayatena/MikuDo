@@ -15,6 +15,9 @@ public partial class TaskDetailView : UserControl, IFindHost
     private bool _webViewReady;
     private readonly FindController _finder;
 
+    /// <summary>The text as a tick in the preview left it. The page shows the tick already, so it is not drawn again for it.</summary>
+    private string? _ticked;
+
     public TaskDetailView()
     {
         InitializeComponent();
@@ -199,6 +202,7 @@ public partial class TaskDetailView : UserControl, IFindHost
 
         // A different task means different markdown; the browser is still
         // showing the last one. A search in the last one ends with it.
+        _ticked = null;
         SubtaskChip.IsOpen = false;
         _finder.Close();
         RenderPreview();
@@ -239,6 +243,13 @@ public partial class TaskDetailView : UserControl, IFindHost
     private void RenderPreview()
     {
         if (!_webViewReady || Vm == null) return;
+
+        // Drawing the page again for a tick it already shows would put it
+        // back at the top and redraw every diagram.
+        var ticked = _ticked;
+        _ticked = null;
+        if (ticked != null && ticked == Vm.Markdown) return;
+
         try { PreviewWebView.NavigateToString(Vm.RenderedHtml); } catch { }
     }
 
@@ -248,6 +259,7 @@ public partial class TaskDetailView : UserControl, IFindHost
         try
         {
             await PreviewWebView.CoreWebView2.ExecuteScriptAsync(Vm.GetMediaControlsScript());
+            await PreviewWebView.CoreWebView2.ExecuteScriptAsync(PreviewChecklist.Script);
             _finder.PreviewReloaded();
             await PreviewWebView.CoreWebView2.ExecuteScriptAsync(Services.WebAssets.MermaidScript());
         }
@@ -261,7 +273,11 @@ public partial class TaskDetailView : UserControl, IFindHost
         var message = e.TryGetWebMessageAsString();
         if (message == null) return;
 
-        if (message.StartsWith("remove_voice:") && int.TryParse(message.AsSpan(13), out var voice))
+        if (PreviewChecklist.TryParse(message, out var line, out var done))
+            Tick(line, done);
+        else if (PreviewDiagrams.Handle(PreviewWebView, message, Vm.Title))
+            return;
+        else if (message.StartsWith("remove_voice:") && int.TryParse(message.AsSpan(13), out var voice))
             Vm.RemoveVoice(voice);
         else if (message.StartsWith("remove_image:") && int.TryParse(message.AsSpan(13), out var image))
             Vm.RemoveImage(image);
@@ -269,6 +285,23 @@ public partial class TaskDetailView : UserControl, IFindHost
             Vm.OpenImageNumber(shown);
         else if (message == "paste" && TaskDetailViewModel.ClipboardHasImages())
             Vm.PasteImages();
+    }
+
+    /// <summary>
+    /// A box ticked or cleared in the preview, written into the description
+    /// as an edit Ctrl+Z takes back. While a rewrite has the description, or
+    /// when the text no longer has that box as the page showed it, the page is
+    /// drawn from the text again instead.
+    /// </summary>
+    private void Tick(int line, bool done)
+    {
+        if (MarkdownBox.IsReadOnly || !MarkdownEditing.Tick(MarkdownBox, line, done))
+        {
+            RenderPreview();
+            return;
+        }
+        _ticked = MarkdownBox.Text;
+        MarkdownBox.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
     }
 
     // ── Right-click menus ───────────────────────────────────────

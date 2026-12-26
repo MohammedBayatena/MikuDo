@@ -41,7 +41,7 @@
   <tr>
     <td width="50%" valign="top">
       <b>Task pages</b><br>
-      <sub>Live Markdown with tables, code and Mermaid diagrams; images, voice memos, files and comments, and when it was made and last edited. Select checklist lines and they become subtasks.</sub>
+      <sub>Live Markdown with tables, code and Mermaid diagrams; images, voice memos, files and comments, and when it was made and last edited. Tick checklist boxes right in the preview, or select checklist lines and they become subtasks.</sub>
     </td>
     <td width="50%" valign="top">
       <b>Quick Access · <kbd>Ctrl</kbd>+<kbd>K</kbd></b><br>
@@ -99,7 +99,7 @@ MikuDo is a Markdown notes reader too. Point it at your folders and it keeps up 
   <tr>
     <td width="50%" valign="top">
       <b>Read and write</b><br>
-      <sub>An outline beside the page; Edit, Split or Preview with live Mermaid diagrams; <kbd>Ctrl</kbd>+wheel zoom, across the page or in a centred column. Reader windows stay on top if you like, outlive the main window, and switch with <kbd>Ctrl</kbd>+<kbd>`</kbd>; pointing at a link shows where it goes; turn on Open with in Settings and <code>.md</code> files open in MikuDo straight from Explorer.</sub>
+      <sub>An outline beside the page; Edit, Split or Preview, with checklist boxes you tick on the page and live Mermaid diagrams you can zoom, drag, open over the whole page, copy as code or save as a picture; <kbd>Ctrl</kbd>+wheel zoom, across the page or in a centred column. Reader windows stay on top if you like, outlive the main window, and switch with <kbd>Ctrl</kbd>+<kbd>`</kbd>; pointing at a link shows where it goes; turn on Open with in Settings and <code>.md</code> files open in MikuDo straight from Explorer.</sub>
     </td>
     <td width="50%" valign="top">
       <b>Find · <kbd>Ctrl</kbd>+<kbd>F</kbd></b><br>

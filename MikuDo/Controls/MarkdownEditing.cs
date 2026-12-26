@@ -310,6 +310,50 @@ public static class MarkdownEditing
         return true;
     }
 
+    // ── Ticks from the preview ──────────────────────────────────
+
+    /// <summary>A checklist box opening a line, inside any quotes: group 1 is its mark.</summary>
+    private static readonly Regex Box =
+        new(@"^(?:[ \t]*>)*[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\[([ xX])\]", RegexOptions.Compiled);
+
+    private static readonly char[] LineBreaks = { '\r', '\n' };
+
+    /// <summary>
+    /// Where the mark inside the checklist box on line <paramref name="line"/>
+    /// is, counting lines from 0 as Markdig does. -1 when the line has no box,
+    /// or has one already as <paramref name="done"/> asks.
+    /// </summary>
+    public static int MarkAt(string text, int line, bool done)
+    {
+        var start = 0;
+        for (var i = 0; i < line; i++)
+        {
+            var end = text.IndexOfAny(LineBreaks, start);
+            if (end < 0) return -1;
+            start = end + (text[end] == '\r' && end + 1 < text.Length && text[end + 1] == '\n' ? 2 : 1);
+        }
+        var stop = text.IndexOfAny(LineBreaks, start);
+        var m = Box.Match(text[start..(stop < 0 ? text.Length : stop)]);
+        if (!m.Success || (m.Groups[1].Value != " ") == done) return -1;
+        return start + m.Groups[1].Index;
+    }
+
+    /// <summary>
+    /// Ticks or clears the checklist box on line <paramref name="line"/>, as a
+    /// step Ctrl+Z takes back, and leaves the caret and selection as they were.
+    /// False when the line has no box to change.
+    /// </summary>
+    public static bool Tick(TextBox box, int line, bool done)
+    {
+        var at = MarkAt(box.Text, line, done);
+        if (at < 0) return false;
+
+        var (start, length) = (box.SelectionStart, box.SelectionLength);
+        Replace(box, at, 1, done ? "x" : " ");
+        box.Select(start, length);
+        return true;
+    }
+
     private static void Replace(TextBox box, int start, int length, string with)
     {
         box.Select(start, length);

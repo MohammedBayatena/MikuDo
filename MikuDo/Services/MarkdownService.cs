@@ -1,5 +1,9 @@
+using System.Globalization;
 using Markdig;
 using Markdig.Extensions.AutoIdentifiers;
+using Markdig.Extensions.TaskLists;
+using Markdig.Renderers.Html;
+using Markdig.Syntax;
 using MikuDo.Models;
 
 namespace MikuDo.Services;
@@ -71,7 +75,13 @@ public class MarkdownService
                 """;
         }
 
-        var content = Markdown.ToHtml(markdown, _pipeline);
+        // Each checklist box carries the line it was written on, so a tick in
+        // the page can be written back into the text there.
+        var document = Markdown.Parse(markdown, _pipeline);
+        foreach (var box in document.Descendants<TaskList>())
+            if (box.Parent?.ParentBlock is { } paragraph)
+                box.GetAttributes().AddProperty("data-line", paragraph.Line.ToString(CultureInfo.InvariantCulture));
+        var content = document.ToHtml(_pipeline);
         var head = baseHref == null ? "" : $"<base href=\"{baseHref}\">";
         var reader = reading ? ReadingCss() : "";
         if (reading)
@@ -102,6 +112,7 @@ public class MarkdownService
             li.task-list-item>input[type=checkbox]{-webkit-appearance:none;appearance:none;width:15px;height:15px;
                               margin:0 10px 0 0;vertical-align:-2px;border:1.5px solid {{boxBorder}};border-radius:5px;
                               background:transparent}
+            li.task-list-item>input[type=checkbox][data-line]:hover{border-color:{{accentFill}}}
             li.task-list-item>input[type=checkbox]:checked{border-color:{{accentFill}};background:{{accentFill}} url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 13l4 4L19 7'/%3E%3C/svg%3E") center/10px no-repeat}
             li.task-list-item.done{color:{{muted}}}
             li.task-list-item.done>.mikudo-own{text-decoration:line-through}
@@ -110,7 +121,7 @@ public class MarkdownService
                               font-family:inherit;line-height:1.4}
             .mikudo-task{color:{{accent}};background:{{surface}};border:1px solid {{accentBorder}}}
             .mikudo-task:hover{background:{{accentFill}};color:{{onAccent}};border-color:{{accentFill}}}
-            li.task-list-item:hover:not(:has(li:hover))>.mikudo-task{display:inline-flex}
+            li.task-list-item:not(.done):hover:not(:has(li:hover))>.mikudo-task{display:inline-flex}
             .mikudo-made{display:inline-flex;cursor:default;color:{{green}};background:{{greenSoft}};border:0}
             """;
 
@@ -168,14 +179,41 @@ public class MarkdownService
             th,td{border:1px solid {{border}};padding:7px 10px;text-align:left}
             th{background:{{tableHead}};font-weight:700;color:{{heading}}}
             input[type=checkbox]{margin-right:8px;accent-color:{{accent}}}
+            input[type=checkbox][data-line]{cursor:pointer}
             .mikudo-audio{margin:10px 0;display:flex;align-items:center;gap:11px;padding:9px 12px;
                           border:1px solid {{border}};border-radius:10px;background:{{mediaBg}}}
             .mermaid{white-space:pre-wrap;font-family:'Cascadia Mono',Consolas,monospace;font-size:11.5px;
                         color:{{faint}};margin:10px 0}
-            .mikudo-diagram{margin:12px 0;padding:16px;border:1px solid {{border}};border-radius:12px;
-                            background:{{mediaBg}};overflow-x:auto;text-align:center}
-            .mikudo-diagram svg{max-width:100%;height:auto}
+            .mikudo-diagram{position:relative;margin:12px 0;padding:16px;border:1px solid {{border}};border-radius:12px;
+                            background:{{mediaBg}};overflow:hidden;text-align:center}
+            .mikudo-diagram>svg,.mikudo-diagram-canvas>svg{max-width:100%;height:auto}
             .mikudo-diagram .node rect,.mikudo-diagram rect.actor{rx:8px;ry:8px}
+            .mikudo-diagram:has(.mikudo-diagram-canvas){cursor:grab;touch-action:none}
+            .mikudo-diagram.dragging{cursor:grabbing}
+            .mikudo-diagram-canvas{transform-origin:0 0}
+            .mikudo-diagram-bar{position:absolute;top:8px;right:8px;display:flex;align-items:center;gap:1px;padding:3px;
+                                border:1px solid {{border}};border-radius:9px;background:{{surface}};cursor:default;
+                                box-shadow:0 2px 10px rgba(0,0,0,.08);opacity:0;transition:opacity .12s}
+            .mikudo-diagram:hover>.mikudo-diagram-bar,.mikudo-diagram:focus-within>.mikudo-diagram-bar,
+            .mikudo-diagram.full>.mikudo-diagram-bar{opacity:1}
+            .mikudo-diagram-bar button{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;
+                                       padding:0;border:0;border-radius:6px;background:transparent;color:{{muted}};cursor:pointer}
+            .mikudo-diagram-bar button:hover{background:{{accentSoft}};color:{{accent}}}
+            .mikudo-diagram-bar button:focus-visible{outline:2px solid {{accentBorder}};outline-offset:-2px}
+            .mikudo-diagram-bar button.done{color:{{green}}}
+            .mikudo-diagram-bar svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.2;
+                                    stroke-linecap:round;stroke-linejoin:round}
+            .mikudo-diagram-bar i{width:1px;height:16px;margin:0 3px;background:{{border}}}
+            .mikudo-diagram-level{min-width:40px;font-size:11px;font-weight:600;color:{{muted}};
+                                  font-variant-numeric:tabular-nums;user-select:none}
+            html:has(.mikudo-diagram.full){overflow:hidden}
+            .mikudo-diagram.full{position:fixed;inset:0;z-index:2147483000;margin:0;padding:52px 28px 28px;
+                                 border:0;border-radius:0;background:{{surface}}}
+            .mikudo-diagram.full>.mikudo-diagram-canvas{height:100%}
+            .mikudo-diagram.full>.mikudo-diagram-canvas>svg{display:block;width:100%;height:100%;max-width:none!important}
+            .mikudo-diagram.full>.mikudo-diagram-bar{top:12px;right:14px}
+            .mikudo-diagram.mikudo-capturing>.mikudo-diagram-bar{display:none}
+            @media (prefers-reduced-motion:reduce){.mikudo-diagram-bar{transition:none} }
             .mikudo-diagram-error{margin:12px 0;padding:12px 14px;border:1px solid {{dangerBorder}};border-radius:10px;
                                   background:{{dangerSoft}}}
             .mikudo-diagram-error-title{font-weight:700;color:{{danger}};margin-bottom:4px}
